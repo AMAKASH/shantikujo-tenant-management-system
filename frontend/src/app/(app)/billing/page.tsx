@@ -4,6 +4,7 @@ import { ChevronRight, Receipt } from "lucide-react";
 import { GenerateInvoicesButton } from "@/components/forms/generate-invoices";
 import { NotifiedBadge, NotifyTenantsButton } from "@/components/forms/notify-dialog";
 import { RecordPaymentButton } from "@/components/forms/payment-dialog";
+import { AmountToggle } from "@/components/ui/amount-toggle";
 import { InvoiceStatusBadge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/misc";
@@ -62,29 +63,36 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         ) : (
           <ul className="divide-y divide-line">
             {shown.map((i) => (
-              <li key={i.id}>
-                <Link href={`/billing/invoices/${i.id}`} className="flex items-center gap-3 px-4 py-3.5 hover:bg-primary-light/40 sm:px-5">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-light text-sm font-extrabold text-primary">
-                    {i.apartment.number}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{i.tenant.fullName}</p>
-                    <p className="truncate text-xs text-muted">
+              <li key={i.id} className="relative flex items-center gap-3 px-4 py-3.5 hover:bg-primary-light/40 sm:px-5">
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary-light text-sm font-extrabold text-primary">
+                  {i.apartment.number}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-3">
+                    {/* Stretched link: the whole row opens the invoice, while the amount toggle stays its own button. */}
+                    <Link
+                      href={`/billing/invoices/${i.id}`}
+                      className="min-w-0 font-semibold leading-snug break-words after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-accent"
+                    >
+                      {i.tenant.fullName}
+                    </Link>
+                    {i.paidAmount > 0 && i.balance > 0 && i.status !== "VOID" ? (
+                      <AmountToggle total={i.total} due={i.balance} />
+                    ) : (
+                      <p className="tabular shrink-0 font-bold leading-snug">{taka(i.total)}</p>
+                    )}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                    <p className="text-xs text-muted">
                       {i.number} · due {formatDate(i.dueDate)}
                     </p>
-                  </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <p className="tabular font-bold">{taka(i.total)}</p>
-                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {i.notifiedAt && <NotifiedBadge at={i.notifiedAt} />}
-                      {i.balance > 0 && i.status !== "VOID" && i.status !== "UNPAID" && (
-                        <span className="tabular hidden text-xs text-muted sm:inline">{taka(i.balance)} left</span>
-                      )}
                       <InvoiceStatusBadge status={i.displayStatus} />
                     </div>
                   </div>
-                  <ChevronRight className="size-4 text-muted" aria-hidden />
-                </Link>
+                </div>
+                <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
               </li>
             ))}
           </ul>

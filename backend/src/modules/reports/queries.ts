@@ -5,15 +5,40 @@ import { byApartmentThenName } from "../../lib/sort.js";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Billed vs paid per line type for invoices in the given periods. Paid share is spread pro rata across lines. */
+/**
+ * How an invoice's payments are attributed to its lines (for reports only; payments themselves are
+ * allocated to whole invoices). Paid money settles RENT first, then ELECTRICITY, then SERVICE_CHARGE,
+ * then everything else. Negative lines (discounts, negative rounding) count as already settled: their
+ * size is added to the money available for the positive lines, so per-line due always sums to the
+ * invoice balance. Yields one row per line: invoiceId, type, amount, paid, due.
+ */
+function lineAllocation(invoiceWhere: Prisma.Sql) {
+  return Prisma.sql`
+    SELECT x."invoiceId", x."type", x."amount",
+      CASE WHEN x."amount" <= 0 THEN x."amount"
+        ELSE GREATEST(0, LEAST(x."amount", x.avail - (x.cum - x."amount"))) END AS paid,
+      CASE WHEN x."amount" <= 0 THEN 0
+        ELSE x."amount" - GREATEST(0, LEAST(x."amount", x.avail - (x.cum - x."amount"))) END AS due
+    FROM (
+      SELECT l."invoiceId", l."type", l."amount",
+        i."paidAmount" + SUM(CASE WHEN l."amount" < 0 THEN -l."amount" ELSE 0 END) OVER (PARTITION BY l."invoiceId") AS avail,
+        SUM(CASE WHEN l."amount" > 0 THEN l."amount" ELSE 0 END) OVER (
+          PARTITION BY l."invoiceId"
+          ORDER BY CASE l."type" WHEN 'RENT' THEN 1 WHEN 'ELECTRICITY' THEN 2 WHEN 'SERVICE_CHARGE' THEN 3 ELSE 4 END,
+            l."createdAt", l."id"
+          ROWS UNBOUNDED PRECEDING
+        ) AS cum
+      FROM "InvoiceLine" l JOIN "Invoice" i ON i."id" = l."invoiceId"
+      WHERE ${invoiceWhere}
+    ) x`;
+}
+
+/** Billed vs paid per line type for invoices in the given periods (paid attributed by lineAllocation). */
 export async function byType(periods: string[]) {
   const rows = await prisma.$queryRaw<{ type: string; billed: number; paid: number }[]>`
-    SELECT l."type",
-      COALESCE(SUM(l."amount"),0)::float AS billed,
-      COALESCE(SUM(CASE WHEN i."total" > 0 THEN l."amount" * i."paidAmount" / i."total" ELSE 0 END),0)::float AS paid
-    FROM "InvoiceLine" l JOIN "Invoice" i ON i."id" = l."invoiceId"
-    WHERE i."status" <> 'VOID' AND i."period" = ANY(${periods})
-    GROUP BY l."type"`;
+    SELECT a."type", COALESCE(SUM(a."amount"),0)::float AS billed, COALESCE(SUM(a.paid),0)::float AS paid
+    FROM (${lineAllocation(Prisma.sql`i."status" <> 'VOID' AND i."period" = ANY(${periods})`)}) a
+    GROUP BY a."type"`;
   return rows.map((r) => ({ type: r.type, billed: r2(r.billed), paid: r2(r.paid), due: r2(r.billed - r.paid) }));
 }
 
@@ -64,17 +89,16 @@ export async function duesByTenant() {
   >`
     WITH open AS (
       SELECT i.*, (i."total" - i."paidAmount") AS bal,
-        CASE WHEN i."total" > 0 THEN (i."total" - i."paidAmount") / i."total" ELSE 0 END AS share,
         (${now}::date - i."dueDate") AS late
       FROM "Invoice" i WHERE i."status" IN ('UNPAID','PARTIAL')
     ),
     lines AS (
       SELECT o."tenantId",
-        SUM(CASE WHEN l."type" = 'RENT' THEN l."amount" * o.share ELSE 0 END) AS rent,
-        SUM(CASE WHEN l."type" = 'SERVICE_CHARGE' THEN l."amount" * o.share ELSE 0 END) AS service,
-        SUM(CASE WHEN l."type" = 'ELECTRICITY' THEN l."amount" * o.share ELSE 0 END) AS electricity,
-        SUM(CASE WHEN l."type" NOT IN ('RENT','SERVICE_CHARGE','ELECTRICITY') THEN l."amount" * o.share ELSE 0 END) AS other
-      FROM open o JOIN "InvoiceLine" l ON l."invoiceId" = o."id"
+        SUM(CASE WHEN a."type" = 'RENT' THEN a.due ELSE 0 END) AS rent,
+        SUM(CASE WHEN a."type" = 'SERVICE_CHARGE' THEN a.due ELSE 0 END) AS service,
+        SUM(CASE WHEN a."type" = 'ELECTRICITY' THEN a.due ELSE 0 END) AS electricity,
+        SUM(CASE WHEN a."type" NOT IN ('RENT','SERVICE_CHARGE','ELECTRICITY') THEN a.due ELSE 0 END) AS other
+      FROM open o JOIN (${lineAllocation(Prisma.sql`i."status" IN ('UNPAID','PARTIAL')`)}) a ON a."invoiceId" = o."id"
       GROUP BY o."tenantId"
     ),
     agg AS (
