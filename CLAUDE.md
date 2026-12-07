@@ -86,7 +86,10 @@ src/lib/
                 it after fetching (a DB ORDER BY on the text gets A10 < A2). No apartment = last, by name.
   money.ts, sequence.ts (nextNumber → INV-YYYY-NNNN / RCT-YYYY-NNNN), audit.ts, prisma.ts (Tx type), logger.ts.
 src/modules/<name>/routes.ts   One Express Router per resource, mounted at /api/<name>:
-  auth            login (rate-limited), logout, me, change-password
+  auth            login (rate-limited), logout, me, change-password. recovery.ts (public, /auth/recovery):
+                  request → 6-digit SMS code to the office phone (settings.contactPhone), reset → new password,
+                  revokes all sessions, signs in. Hashed codes in PasswordReset (10 min, 5 tries, single use);
+                  per-user cooldown/hourly cap + global hourly cap; logged as SmsMessage kind OTP with the code masked.
   apartments      CRUD; status is derived (OCCUPIED/VACANT/MAINTENANCE). Exports activeLeaseWhere, serializeApartment.
   tenants         list (active|former|archived|all + search), CRUD, family replace, archive/restore,
                   ledger. balance.ts holds tenantBalances() and tenantLedger().
@@ -108,7 +111,10 @@ src/modules/<name>/routes.ts   One Express Router per resource, mounted at /api/
                   styling in excel.ts).
   dashboard       KPIs, charts and dues for the current period.
   sms             GET /sms/status → {configured, devOverride, devNumber, balance}; POST /sms/preview, POST /sms/send
-                  {message, tenantIds, numbers} ({name} {apartment} {due} per tenant), GET /sms/history.
+                  {message, tenantIds, numbers} ({name} {apartment} {due} per tenant).
+                  GET /sms/log (+ /log/export .xlsx): the SMS audit log, bill + payment + hand-written SMS in one
+                  list (log.ts, a UNION of InvoiceNotification and SmsMessage). Log rows are never edited or
+                  deleted; SmsMessage.paymentId is SET NULL on payment delete so the record survives.
                   service.ts: sendAndLog (shared with payment SMS), paymentSms.
   settings        GET/PUT app settings (Zod schema here); property.ts syncs the Property row.
 ```
@@ -131,7 +137,7 @@ src/modules/<name>/routes.ts   One Express Router per resource, mounted at /api/
 Next.js 15 App Router with React 19, Tailwind v4 (CSS `@theme` tokens), lucide-react, Recharts 3 and sonner toasts. The UI components are hand-built; there is no shadcn and no TanStack.
 
 ```
-src/middleware.ts          Cookie gate. PUBLIC = /login, /styleguide, /offline. The matcher excludes
+src/middleware.ts          Cookie gate. PUBLIC = /login, /forgot-password, /styleguide, /offline. The matcher excludes
                            api, _next, sw.js, manifest, icons and images.
 src/lib/
   api.server.ts   api<T>(path) / apiOrNull<T>() for server components: forwards cookies to
@@ -150,7 +156,7 @@ src/app/
   (app)/<section>/page.tsx  Server components that fetch with api() and render. Sections: dashboard,
                   tenants (list/new/[id]/[id]/edit), apartments (same), leases/new,
                   billing (layout with tabs; invoices list at /billing, invoices/[id], payments,
-                  meter-readings), sms (composer + history), reports (?tab=monthly|dues|yearly), settings.
+                  meter-readings), sms (composer + recent; /sms/log = full SMS audit log), reports (?tab=monthly|dues|yearly), settings.
   (app)/**/loading.tsx  Skeleton screens built from components/ui/skeleton.tsx. Add one for every new route.
 src/components/
   ui/        button (Button, ButtonLink), card, badge (status badges), alert, field (Field, Input,

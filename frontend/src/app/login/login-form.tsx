@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -50,6 +51,9 @@ export function LoginForm({ next, expired }: { next?: string; expired: boolean }
       <Button type="submit" size="lg" loading={loading} arrow className="mt-2 w-full">
         Sign in
       </Button>
+      <Link href="/forgot-password" className="mx-auto inline-flex min-h-11 items-center text-sm font-semibold text-accent hover:text-primary">
+        Forgot password?
+      </Link>
     </form>
   );
 }

@@ -8,7 +8,7 @@ import { prisma } from "../../lib/prisma.js";
 import { isProd } from "../../config.js";
 import { getSettings } from "../../lib/settings.js";
 import { type BillSmsVars, deliveryNumber, DEV_SMS_NUMBER, normalizeBdPhone, renderSms, sendMany, smsConfigured, smsParts } from "../../lib/sms.js";
-import { applyCredit, generateForPeriod, invoiceInclude, recalcInvoice, serializeInvoice } from "./service.js";
+import { addLine, applyCredit, generateForPeriod, invoiceInclude, recalcInvoice, serializeInvoice } from "./service.js";
 import { byApartmentThenName } from "../../lib/sort.js";
 
 export const invoicesRouter = Router();
@@ -194,21 +194,42 @@ const lineSchema = z.object({
   amount: z.coerce.number().positive().max(99_999_999),
 });
 
+const bulkLineSchema = lineSchema.omit({ amount: true }).extend({
+  items: z
+    .array(z.object({ invoiceId: z.string().min(1), amount: lineSchema.shape.amount }))
+    .min(1)
+    .max(200)
+    .refine((items) => new Set(items.map((i) => i.invoiceId)).size === items.length, "Each invoice can appear only once"),
+});
+
+/** Add the same kind of line (a discount or an extra charge) to many invoices at once; all or nothing. */
+invoicesRouter.post("/bulk-lines", async (req, res) => {
+  const { type, description, items } = body(req, bulkLineSchema);
+  const total = await prisma.$transaction(
+    async (tx) => {
+      const tenants = new Set<string>();
+      for (const item of items) {
+        const inv = await addLine(tx, item.invoiceId, { type, description, amount: item.amount });
+        tenants.add(inv.tenantId);
+      }
+      for (const tenantId of tenants) await applyCredit(tx, tenantId);
+      return items.reduce((a, i) => a + i.amount, 0) * (type === "DISCOUNT" ? -1 : 1);
+    },
+    { timeout: 30_000 },
+  );
+  await audit(req.user?.id, "bulk-add-line", "Invoice", undefined, { type, description, items });
+  res.status(201).json({ added: items.length, total: Math.round(total * 100) / 100 });
+});
+
 invoicesRouter.post("/:id/lines", async (req, res) => {
   const id = param(req, "id");
   const data = body(req, lineSchema);
-  const inv = await prisma.invoice.findUnique({ where: { id } });
-  if (!inv) throw notFound("Invoice");
-  if (inv.status === "VOID") throw conflict("Cannot change a void invoice");
-  const amount = data.type === "DISCOUNT" ? -data.amount : data.amount;
-
   const updated = await prisma.$transaction(async (tx) => {
-    await tx.invoiceLine.create({ data: { invoiceId: id, type: data.type, description: data.description, amount } });
-    await recalcInvoice(tx, id);
+    const inv = await addLine(tx, id, data);
     await applyCredit(tx, inv.tenantId);
     return tx.invoice.findUniqueOrThrow({ where: { id }, include: invoiceInclude });
   });
-  await audit(req.user?.id, "add-line", "Invoice", id, { ...data, amount });
+  await audit(req.user?.id, "add-line", "Invoice", id, { ...data, amount: data.type === "DISCOUNT" ? -data.amount : data.amount });
   res.status(201).json(serializeInvoice(updated));
 });
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Receipt } from "lucide-react";
+import { BulkChargeButton } from "@/components/forms/bulk-charge";
 import { GenerateInvoicesButton } from "@/components/forms/generate-invoices";
 import { NotifiedBadge, NotifyTenantsButton } from "@/components/forms/notify-dialog";
 import { RecordPaymentButton } from "@/components/forms/payment-dialog";
@@ -31,6 +32,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         <MonthPicker period={period} href={(p) => link(p)} />
         <div className="flex flex-wrap gap-2">
           <GenerateInvoicesButton period={period} />
+          <BulkChargeButton invoices={items} period={period} />
           <NotifyTenantsButton invoices={items} period={period} />
           <RecordPaymentButton />
         </div>

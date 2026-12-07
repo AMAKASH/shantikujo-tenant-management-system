@@ -13,8 +13,12 @@ import {
 import { body, HttpError } from "../../lib/http.js";
 import { prisma } from "../../lib/prisma.js";
 import { requireAuth } from "../../middleware/auth.js";
+import { recoveryRouter } from "./recovery.js";
 
 export const authRouter = Router();
+
+/** Public: admin password reset by SMS code to the office phone. */
+authRouter.use("/recovery", recoveryRouter);
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

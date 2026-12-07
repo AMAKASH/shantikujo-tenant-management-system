@@ -15,6 +15,8 @@ export interface Recipient {
   /** Raw phone as stored or typed. */
   phone: string;
   message: string;
+  /** Text to store in the SMS log instead of `message` (e.g. with a one-time code masked). */
+  logMessage?: string;
   paymentId?: string;
 }
 
@@ -49,7 +51,7 @@ export async function sendAndLog(kind: SmsKind, recipients: Recipient[], sentByI
       paymentId: r.paymentId,
       phone: r.normalized,
       sentTo: r.sentTo,
-      message: r.message,
+      message: r.logMessage ?? r.message,
       status: gateway?.ok ? ("SENT" as const) : ("FAILED" as const),
       providerCode: gateway?.code,
       error: gateway?.ok ? null : (gateway?.error ?? "Not sent"),
@@ -62,7 +64,7 @@ export async function sendAndLog(kind: SmsKind, recipients: Recipient[], sentByI
       paymentId: r.paymentId,
       phone: r.phone,
       sentTo: "",
-      message: r.message,
+      message: r.logMessage ?? r.message,
       status: "FAILED" as const,
       error: "Not a valid Bangladeshi mobile number",
       sentById,

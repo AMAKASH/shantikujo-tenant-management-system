@@ -188,6 +188,12 @@ export interface Invoice {
   notifyCount: number;
 }
 
+export interface BulkLineResult {
+  added: number;
+  /** Signed sum of the lines added (negative for discounts). */
+  total: number;
+}
+
 export interface SmsStatus {
   configured: boolean;
   devOverride: boolean;
@@ -221,18 +227,25 @@ export interface SmsSendResult {
   results: { phone: string; tenantId: string | null; name: string | null; status: "SENT" | "FAILED" | "SKIPPED"; error?: string }[];
 }
 
-export interface SmsMessage {
+/** One row of the SMS audit log (GET /sms/log): bill, payment or hand-written SMS. */
+export interface SmsLogEntry {
   id: string;
-  kind: "CUSTOM" | "PAYMENT";
+  kind: "BILL" | "PAYMENT" | "CUSTOM" | "OTP";
+  /** When the send was attempted (ISO, UTC). */
+  createdAt: string;
+  /** The recipient's number. */
   phone: string;
+  /** The number the gateway delivered to: the test number outside production, empty if never sent. */
   sentTo: string;
+  /** The exact text sent. */
   message: string;
   status: "SENT" | "FAILED";
   error: string | null;
+  providerCode: string | null;
   tenant: { id: string; fullName: string } | null;
-  payment: { id: string; number: string } | null;
+  /** The invoice (bill SMS) or payment (payment SMS) it was about. */
+  ref: { id: string; number: string } | null;
   sentBy: string | null;
-  createdAt: string;
 }
 
 export interface Payment {

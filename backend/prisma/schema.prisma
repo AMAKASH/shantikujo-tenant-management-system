@@ -19,21 +19,37 @@ enum Role {
 }
 
 model User {
-  id            String                @id @default(cuid())
-  name          String
-  email         String                @unique
-  passwordHash  String
-  role          Role                  @default(ADMIN)
-  isActive      Boolean               @default(true)
-  lastLoginAt   DateTime?
-  tenantId      String?               @unique
-  tenant        Tenant?               @relation(fields: [tenantId], references: [id])
-  sessions      Session[]
-  auditLogs     AuditLog[]
-  notifications InvoiceNotification[]
-  smsMessages   SmsMessage[]
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  id             String                @id @default(cuid())
+  name           String
+  email          String                @unique
+  passwordHash   String
+  role           Role                  @default(ADMIN)
+  isActive       Boolean               @default(true)
+  lastLoginAt    DateTime?
+  tenantId       String?               @unique
+  tenant         Tenant?               @relation(fields: [tenantId], references: [id])
+  sessions       Session[]
+  auditLogs      AuditLog[]
+  notifications  InvoiceNotification[]
+  smsMessages    SmsMessage[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  passwordResets PasswordReset[]
+}
+
+/// A password-reset code sent by SMS to the office phone (settings.contactPhone). Only a hash is stored.
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  ip        String?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model Session {
@@ -398,6 +414,7 @@ model AuditLog {
 enum SmsKind {
   CUSTOM
   PAYMENT
+  OTP // admin password-reset code; the code itself is masked in the stored message
 }
 
 /// A hand-written SMS (SMS page) or a payment confirmation. Bill SMS live in InvoiceNotification.
@@ -409,7 +426,8 @@ model SmsMessage {
   tenantId     String?
   tenant       Tenant?            @relation(fields: [tenantId], references: [id])
   paymentId    String?
-  payment      Payment?           @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  // SetNull, not Cascade: the SMS log is an audit record and must outlive a deleted payment.
+  payment      Payment?           @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   phone        String
   sentTo       String
   message      String

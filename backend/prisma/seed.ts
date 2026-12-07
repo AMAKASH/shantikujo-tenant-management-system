@@ -132,6 +132,8 @@ async function main() {
   if (force) {
     console.log("Wiping business data…");
     await prisma.$transaction([
+      prisma.smsMessage.deleteMany(),
+      prisma.invoiceNotification.deleteMany(),
       prisma.paymentAllocation.deleteMany(),
       prisma.payment.deleteMany(),
       prisma.invoiceLine.deleteMany(),

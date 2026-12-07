@@ -99,7 +99,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
       <Card>
         <CardHeader title="Printed invoice" description="Shown on invoices when you print them or save them as PDF." />
         <CardBody className="grid gap-4 sm:grid-cols-2">
-          <Field label="Office phone" htmlFor="contactPhone">
+          <Field label="Office phone" htmlFor="contactPhone" hint="Admin password-reset codes are texted to this number">
             <Input id="contactPhone" name="contactPhone" type="tel" defaultValue={settings.contactPhone} />
           </Field>
           <Field label="Office email" htmlFor="contactEmail">

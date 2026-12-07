@@ -2,6 +2,7 @@ import { LineType, Prisma, type Lease } from "@prisma/client";
 import { daysInPeriod, dueDateFor, isoDate, periodEnd, periodOf, periodStart, today } from "../../lib/dates.js";
 import { D, sum, ZERO } from "../../lib/money.js";
 import { prisma, type Tx } from "../../lib/prisma.js";
+import { conflict, notFound } from "../../lib/http.js";
 import { nextNumber } from "../../lib/sequence.js";
 import { getSettings } from "../../lib/settings.js";
 
@@ -84,6 +85,19 @@ export async function recalcInvoice(tx: Tx, invoiceId: string) {
   }
   const status = paid.gte(total) ? "PAID" : paid.gt(0) ? "PARTIAL" : "UNPAID";
   return tx.invoice.update({ where: { id: invoiceId }, data: { total, paidAmount: paid, status } });
+}
+
+/**
+ * Add a manual line (charge or discount) to an invoice and recalculate it. DISCOUNT is stored negative.
+ * Callers run applyCredit(tx, invoice.tenantId) afterwards: a discount on a paid invoice frees credit.
+ */
+export async function addLine(tx: Tx, invoiceId: string, data: { type: LineType; description: string; amount: number }) {
+  const inv = await tx.invoice.findUnique({ where: { id: invoiceId } });
+  if (!inv) throw notFound("Invoice");
+  if (inv.status === "VOID") throw conflict(`Cannot change void invoice ${inv.number}`);
+  const amount = data.type === "DISCOUNT" ? -data.amount : data.amount;
+  await tx.invoiceLine.create({ data: { invoiceId, type: data.type, description: data.description, amount } });
+  return recalcInvoice(tx, invoiceId);
 }
 
 /**

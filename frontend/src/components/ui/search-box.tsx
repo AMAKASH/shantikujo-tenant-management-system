@@ -16,6 +16,7 @@ export function SearchBox({ placeholder, className }: { placeholder: string; cla
       const next = new URLSearchParams(params.toString());
       if (value.trim()) next.set("q", value.trim());
       else next.delete("q");
+      if ((next.get("q") ?? "") !== (params.get("q") ?? "")) next.delete("page"); // new search: back to page 1
       if (next.toString() !== params.toString()) router.replace(`${pathname}?${next}`, { scroll: false });
     }, 300);
     return () => clearTimeout(t);

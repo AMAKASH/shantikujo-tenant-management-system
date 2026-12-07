@@ -6,6 +6,10 @@ import { audit } from "../../lib/audit.js";
 import { body, query } from "../../lib/http.js";
 import { prisma } from "../../lib/prisma.js";
 import { DEV_SMS_NUMBER, getBalance, normalizeBdPhone, smsConfigured, smsParts } from "../../lib/sms.js";
+import { todayISO } from "../../lib/dates.js";
+import { getSettings } from "../../lib/settings.js";
+import { addTableSheet, newWorkbook } from "../reports/excel.js";
+import { dhakaDateTime, SMS_KIND_LABEL, smsLog } from "./log.js";
 import { renderCustom, sendAndLog, tenantSmsInfo, type Recipient } from "./service.js";
 
 export const smsRouter = Router();
@@ -86,31 +90,56 @@ smsRouter.post("/send", async (req, res) => {
   res.json({ ...summary, devOverride: !isProd, devNumber: isProd ? null : DEV_SMS_NUMBER, gatewayError: r.gatewayError, results });
 });
 
-/** Recent hand-written and payment SMS, newest first. */
-smsRouter.get("/history", async (req, res) => {
-  const { limit } = query(req, z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) }));
-  const rows = await prisma.smsMessage.findMany({
-    orderBy: { createdAt: "desc" },
-    take: limit,
-    include: {
-      tenant: { select: { id: true, fullName: true } },
-      payment: { select: { id: true, number: true } },
-      sentBy: { select: { name: true } },
-    },
+const dayParam = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+const logFilter = z.object({
+  kind: z.enum(["BILL", "PAYMENT", "CUSTOM", "OTP"]).optional(),
+  status: z.enum(["SENT", "FAILED"]).optional(),
+  from: dayParam.optional(),
+  to: dayParam.optional(),
+  q: z.string().trim().max(100).optional(),
+});
+
+/** The SMS audit log (bill, payment and hand-written SMS), newest first. */
+smsRouter.get("/log", async (req, res) => {
+  const { limit, page, ...filter } = query(
+    req,
+    logFilter.extend({
+      limit: z.coerce.number().int().min(1).max(200).default(50),
+      page: z.coerce.number().int().min(1).default(1),
+    }),
+  );
+  res.json(await smsLog({ ...filter, q: filter.q || undefined }, { limit, offset: (page - 1) * limit }));
+});
+
+/** The same log as a formatted .xlsx (up to 20,000 rows). */
+smsRouter.get("/log/export", async (req, res) => {
+  const filter = query(req, logFilter);
+  const { items } = await smsLog({ ...filter, q: filter.q || undefined }, { limit: 20_000, offset: 0 });
+  const settings = await getSettings();
+  const range = filter.from || filter.to ? `${filter.from ?? "start"} to ${filter.to ?? todayISO()}` : "all dates";
+  const wb = newWorkbook();
+  addTableSheet(wb, {
+    name: "SMS log",
+    title: `${settings.propertyName}: SMS log`,
+    subtitle: `${range} · times in Asia/Dhaka · ${items.length} SMS · Generated ${todayISO()}`,
+    rows: items,
+    columns: [
+      { header: "Date & time", width: 20, value: (m) => dhakaDateTime(m.createdAt) },
+      { header: "Type", width: 10, value: (m) => SMS_KIND_LABEL[m.kind] },
+      { header: "Reference", width: 16, value: (m) => m.ref?.number ?? "" },
+      { header: "Tenant", width: 24, value: (m) => m.tenant?.fullName ?? "" },
+      { header: "Recipient", width: 15, value: (m) => m.phone },
+      { header: "Delivered to", width: 15, value: (m) => m.sentTo },
+      { header: "Status", width: 9, value: (m) => (m.status === "SENT" ? "Sent" : "Failed") },
+      { header: "Error", width: 28, value: (m) => m.error ?? "" },
+      { header: "Message", width: 70, value: (m) => m.message },
+      { header: "Sent by", width: 16, value: (m) => m.sentBy ?? "" },
+      { header: "Provider code", width: 13, value: (m) => m.providerCode ?? "" },
+    ],
   });
-  res.json({
-    items: rows.map((m) => ({
-      id: m.id,
-      kind: m.kind,
-      phone: m.phone,
-      sentTo: m.sentTo,
-      message: m.message,
-      status: m.status,
-      error: m.error,
-      tenant: m.tenant,
-      payment: m.payment,
-      sentBy: m.sentBy?.name ?? null,
-      createdAt: m.createdAt.toISOString(),
-    })),
-  });
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Disposition", `attachment; filename="stms-sms-log-${todayISO()}.xlsx"`);
+  res.setHeader("Cache-Control", "no-store");
+  await wb.xlsx.write(res);
+  res.end();
 });

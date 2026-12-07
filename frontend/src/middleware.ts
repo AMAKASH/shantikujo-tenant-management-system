@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC = ["/login", "/styleguide", "/offline"];
+const PUBLIC = ["/login", "/forgot-password", "/styleguide", "/offline"];
 
 /** Cheap gate: no session cookie means go to /login. The API still validates the session on every call. */
 export function middleware(req: NextRequest) {
